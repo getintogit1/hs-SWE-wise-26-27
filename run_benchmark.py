@@ -12,7 +12,7 @@ import argparse, json, os, re, sqlite3, time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as ZeitUeberschreitung
 from datetime import datetime, timezone
 from pathlib import Path
-import time
+import subprocess
 import rdflib
 from dotenv import load_dotenv
 from openai import OpenAI, APIStatusError
@@ -33,10 +33,17 @@ p.add_argument("--langs", nargs="+", default=["sql", "sparql"])
 p.add_argument(
     "--limit", type=int, default=None
 )  # nur die ersten N Fragen (zum Testen)
+p.add_argument(
+    "--reasoning", default=None
+)  # z. B. minimal / low; leer = Modellstandard
 args = p.parse_args()
 
 MAX_TOKENS, TEMPERATURE, TIMEOUT_S = 2048, 0.3, 60  # wie im Original (Abschnitt 4.2)
 LOG = Path("results/runs.jsonl")
+# Code-Stand, mit dem jeder Lauf entsteht (steht in jedem Log-Eintrag)
+CODE_VERSION = subprocess.run(
+    ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True
+).stdout.strip()
 LOG.parent.mkdir(exist_ok=True)
 
 load_dotenv()
@@ -69,6 +76,11 @@ def frage_modell(prompt):
                 max_tokens=MAX_TOKENS,
                 temperature=TEMPERATURE,
                 n=1,
+                **(
+                    {"extra_body": {"reasoning": {"effort": args.reasoning}}}
+                    if args.reasoning
+                    else {}
+                ),
             )
         except APIStatusError as e:
             if e.status_code == 429 or e.status_code >= 500:
@@ -148,6 +160,8 @@ for lauf in range(1, args.runs + 1):
                 "lauf": lauf,
                 "quadrant": f["quadrant"],
                 "frage": f["frage"],
+                "reasoning": args.reasoning,
+                "code_version": CODE_VERSION,
             }
             t0 = time.time()
             try:
@@ -160,6 +174,15 @@ for lauf in range(1, args.runs + 1):
                     kosten=getattr(r.usage, "cost", None),
                     latenz_s=round(time.time() - t0, 2),
                     antwort=r.choices[0].message.content or "",
+                    abbruchgrund=r.choices[0].finish_reason,  # "length" = abgeschnitten
+                    denk_tokens=getattr(
+                        getattr(r.usage, "completion_tokens_details", None),
+                        "reasoning_tokens",
+                        None,
+                    ),
+                    anbieter=getattr(
+                        r, "provider", None
+                    ),  # welcher Anbieter bei OpenRouter geantwortet hat
                 )
                 # 5b. Abfrage herauslösen, ausführen, vergleichen
                 eintrag["abfrage"] = herausloesen(eintrag["antwort"])
@@ -169,11 +192,15 @@ for lauf in range(1, args.runs + 1):
                 eintrag["ergebnis"] = str(ergebnis[:5])
 
             except APIStatusError as e:
-                if e.status_code in (
-                    401,
-                    402,
-                    403,
-                ):  # Key falsch, Guthaben/Limit aufgebraucht -> sofort stoppen
+                if (
+                    e.status_code
+                    in (
+                        400,
+                        401,
+                        402,
+                        403,
+                    )
+                ):  # 400 Parameter passt nicht zum Modell; 401-403 Key/Guthaben -> sofort stoppen, nicht werten
                     raise SystemExit(
                         f"Abbruch, API meldet {e.status_code}: {e.message}"
                     )
