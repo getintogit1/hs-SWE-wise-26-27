@@ -76,7 +76,9 @@ kg = rdflib.Graph().parse("acme.nt", format="nt")
 def zusatz_parameter():
     # OpenRouter-spezifische Angaben: Reasoning-Stufe und fester Anbieter (ohne Ausweichen)
     zusatz = {}
-    if args.reasoning:
+    if args.reasoning == "off":
+        zusatz["reasoning"] = {"enabled": False}  # Denkmodus ganz aus
+    elif args.reasoning:
         zusatz["reasoning"] = {"effort": args.reasoning}
     if args.provider:
         zusatz["provider"] = {"order": [args.provider], "allow_fallbacks": False}
@@ -217,6 +219,7 @@ for lauf in range(1, args.runs + 1):
                         401,
                         402,
                         403,
+                        404,
                     )
                 ):  # 400 Parameter passt nicht zum Modell; 401-403 Key/Guthaben -> sofort stoppen, nicht werten
                     raise SystemExit(
