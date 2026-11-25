@@ -9,7 +9,9 @@
 | Python | 3.10.12 |
 | SQLite / rdflib | 3.37.2 / 7.6.0 |
 | Betriebssystem | Linux 5.15.0-171-generic, x86_64, glibc 2.35 |
-| Hardware (für Ollama) | CPU: `…` · RAM: `…` · GPU: `…` |
+| Hardware | Intel Core i5-6300U @ 2,40 GHz · 15 GiB RAM · keine dedizierte GPU |
+| Modellzugang | OpenRouter (OpenAI-kompatible API, `https://openrouter.ai/api/v1`) |
+| Eigenes Repository | `github.com/getintogit1/hs-SWE-wise-26-27` |
 
 ## Benchmark-Umfang
 
@@ -21,6 +23,20 @@
 | HQHS (High Question / High Schema) | 10 |
 | **Gesamt** | **44** |
 
+## Modelle
+
+| Rolle | Modell | Status |
+|---|---|---|
+| Anker (Reproduktion) | `openai/gpt-4` über OpenRouter | festgelegt |
+| Frontier | `…` | offen (Rücksprache Prof: OpenAI oder anderer Anbieter?) |
+| Offenes Modell | `…` | offen (über OpenRouter, da lokal keine GPU) |
+
+### Modellverfügbarkeit (Stand 25.11.2026)
+- OpenAI-API direkt: `gpt-4`, `gpt-4-0613`, `gpt-4-turbo` nicht mehr verfügbar; ältestes GPT-4-Textmodell: `gpt-4o-2024-08-06`.
+- OpenRouter: „OpenAI: GPT-4“ verfügbar – Kontext 8K, Wissensstand 09/2021, 30 $ / 60 $ pro Mio. Input-/Output-Tokens.
+- Zurückgemeldete Version: `openai/gpt-4` (OpenRouter nennt keine Versionsnummer). Nach Kenntnisstand verwies `gpt-4` im Messzeitraum des Originals auf `gpt-4-0613`; ob OpenRouter dieselbe Version nutzt, ist nicht überprüfbar.
+- Lokaler Betrieb (Ollama) verworfen: ohne GPU auf dem i5-6300U zu langsam für den SPARQL-Prompt.
+
 ## Sessions
 
 ### Session 1 – 25.11.2026: Schritte 1–5 (Aufbau ohne Modell)
@@ -31,6 +47,32 @@
 - `build_kg.py`: eigener R2RML-Prozessor, Datenbank + Mapping → `acme.nt` (**228 Tripel**); Kontrolle: 2 Schäden im Graph = 2 Schäden in der Datenbank.
 - `helfer.py`: Fragen laden (über Inquiry-Knoten), Dialekt-Anpassungen, Ergebnisvergleich; Vergleich mit Beispiel aus Paper-Anhang 9.1 getestet (richtig/falsch korrekt erkannt).
 - `validate.py`: **Gold-SQL und Gold-SPARQL liefern bei 44/44 Fragen dasselbe Ergebnis** → Versuchsumgebung korrekt.
+- Analyseplan vor den Modellläufen festgelegt und veröffentlicht: Commit `696c37b` (25.11.2026, 12:03).
+
+### Session 2 – 25.11.2026: Modellwahl und Schritt 6 (Einzelfragen)
+
+- Modellverfügbarkeit geprüft (siehe oben), Anker festgelegt: `openai/gpt-4` über OpenRouter.
+- Verbindungstest erfolgreich; OpenRouter liefert je Aufruf die tatsächlichen Kosten (`usage.cost`) → Kosten werden gemessen, nicht geschätzt.
+- `benchmark_question.py` / `benchmark_question_kg.py`: Frage „How many claims do we have?“ mit Original-Prompts und -Parametern:
+
+| | SQL | SPARQL (KG) |
+|---|---|---|
+| Prompt-Tokens | 1.565 | 2.841 (Faktor 1,8) |
+| Antwort-Tokens | 15 | 47 |
+| Kosten | 0,048 $ | 0,088 $ |
+| Ergebnis | `[(2,)]` – korrekt | `[(2,)]` – korrekt |
+| Markdown-Codeblock trotz „return just the query“ | ja | ja |
+| `SERVICE <mapped>` verwendet | – | ja, wie im Prompt verlangt |
+
+- 8K-Grenze von GPT-4 unkritisch: 2.841 + 2.048 (max_tokens) = 4.889 von 8.192 Tokens.
+- Kostenschätzung GPT-4: ca. 6 $ je Durchlauf (88 Aufrufe), ca. 18–20 $ für 3 Durchläufe.
+
+
+### Erste Fehlerbeobachtung (Testlauf, 25.11.2026)
+- Frage "How many claims have been placed by policy number?", GPT-4, SQL: falsch.
+  Join Claim–Policy_Coverage_Detail über Insurable_Object_Identifier statt über die Brückentabelle Claim_Coverage
+  → Join-Halluzination (Paper 5.4). SPARQL korrekt über in:against / in:hasPolicy.
+- Hinweis: Diese Frage gilt als "Low Schema" (≤ 4 Tabellen), braucht aber 4 Tabellen inkl. Brückentabelle.
 
 ## Abweichungen vom Original
 
@@ -48,6 +90,9 @@
 | 10 | Knowledge Graph lokal materialisiert statt virtualisiert | Original-Virtualisierungssystem nicht genannt; Paper 3.3 erlaubt beides | Latenz nicht mit Original vergleichbar |
 | 11 | `SERVICE … { }`-Klammer aus SPARQL entfernt | Daten liegen im lokalen Graph | keine |
 | 12 | `fn:date_diff` (SPARQL) nachgebildet | data.world-Dialekt | Modelle könnten an dieser Funktion scheitern |
+| 13 | Markdown-Codeblöcke (```` ```sql ```` / ```` ```sparql ````) vor der Ausführung entfernt | GPT-4 setzt sie trotz „return just the query“; Original beschreibt den Umgang nicht | ohne Entfernung wäre jede solche Antwort ein Syntaxfehler |
+| 14 | Zeilenumbrüche im Prompt aus dem Layout von Abb. 2/3 abgeleitet | Paper gibt Prompts nur als Abbildung | vermutlich keine |
+| 15 | GPT-4 über OpenRouter statt direkt über OpenAI | Original-GPT-4 bei OpenAI nicht mehr verfügbar | genaue Modellversion nicht überprüfbar |
 
 ## Befunde
 
@@ -56,12 +101,18 @@
 - Eine Frage hat zwei Referenzabfragen („Return agents and the policies they have sold … loss payment amount …“). Beide liefern dasselbe Ergebnis, die Bedingung aus Paper 4.1 ist also erfüllt.
 - Bei 3 Fragen enthält der Benchmark zwei minimal unterschiedliche Formulierungen (Leerzeichen, Zeilenumbruch). Zuordnung zu den Gold-Abfragen daher über den Inquiry-Knoten, verwendet wird jeweils die erste Formulierung (alphabetisch).
 - Alle 45 Gold-SQL-Abfragen laufen nach den Anpassungen fehlerfrei (45/45); Gold-SQL und Gold-SPARQL stimmen bei 44/44 Fragen überein.
+- Im Original weichen Tabelle 1 und Text beim Wert für HQHS/KG voneinander ab (38,5 % vs. 38,7 %).
 - Der Datensatz ist winzig (z. B. 2 Schäden, 2 Policen). Falsche Abfragen können deshalb zufällig richtige Ergebnisse liefern (vgl. Paper 7.1).
 - Kleine Quadranten (10–13 Fragen): bei 3 Läufen verschiebt eine einzelne falsche Antwort den Wert um ca. 2,5–3,3 Prozentpunkte.
+- Der KG-Kontext kostet je Anfrage das ca. 1,8-Fache des SQL-Kontexts (gemessen mit GPT-4, siehe Session 2).
 
 ## Offene Punkte
 
 - [ ] Betroffene CSVs zu Abweichung 4 ermitteln
 - [x] Git-Historie geprüft: kein älterer Datenstand vorhanden
-- [ ] Hardware eintragen (CPU, RAM, GPU)
-- [ ] Schritt 6: erstes Modell (Ollama) – ein Prompt, eine Antwort
+- [x] Hardware eingetragen
+- [x] Schritt 6: Einzelfragen SQL und SPARQL mit GPT-4
+- [ ] Frontier-Modell und offenes Modell festlegen (Rücksprache Prof)
+- [ ] Key-Limit bei OpenRouter auf ca. 25 $ anheben
+- [ ] Schritt 8: Schleife über alle Fragen, Log `results/runs.jsonl`
+- [ ] Erster Durchlauf GPT-4 (1 Lauf), Kosten prüfen, dann Läufe 2 und 3
