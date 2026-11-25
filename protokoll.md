@@ -74,6 +74,17 @@
   → Join-Halluzination (Paper 5.4). SPARQL korrekt über in:against / in:hasPolicy.
 - Hinweis: Diese Frage gilt als "Low Schema" (≤ 4 Tabellen), braucht aber 4 Tabellen inkl. Brückentabelle.
 
+- Lauf 1 GPT-4 abgeschlossen am 25.11.2026, in 4 Teilen (Rate Limit, zweimal Fehler 402). Durch die Neustart-Funktion fehlt nichts und nichts ist doppelt.
+- Fehler 402 trotz Guthaben: OpenRouter reserviert vor jedem Aufruf die maximal möglichen Kosten. Bei knappem Guthaben bricht der Aufruf deshalb ab. Das ist kein Messfehler, weil das Skript stoppt und keinen Eintrag schreibt.
+
+- ### Ergebnis GPT-4 Lauf 1 (vorläufig, 1 Lauf)
+| | Gesamt | LQLS | HQLS | LQHS | HQHS | Tokens/Anfrage | Kosten/korrekt |
+| SQL | 27,3 | 53,8 | 36,4 | 10,0 | 0,0 | 1.770 | 0,216 $ |
+| KG  | 56,8 | 76,9 | 81,8 | 30,0 | 30,0 | 3.026 | 0,169 $ |
+- Muster des Originals erhalten (KG in allen Quadranten > SQL; SQL ≈ 0 bei hoher Schemakomplexität).
+- SQL +10,6 Pp über Original, v. a. LQLS → prüfen: Zufall (1 Lauf), Strenge des Vergleichs, zufällig korrekte Ergebnisse.
+- KG pro Anfrage 1,7× teurer, pro korrekter Antwort günstiger.
+
 ## Abweichungen vom Original
 
 | # | Abweichung | Grund | Auswirkung |
@@ -105,6 +116,14 @@
 - Der Datensatz ist winzig (z. B. 2 Schäden, 2 Policen). Falsche Abfragen können deshalb zufällig richtige Ergebnisse liefern (vgl. Paper 7.1).
 - Kleine Quadranten (10–13 Fragen): bei 3 Läufen verschiebt eine einzelne falsche Antwort den Wert um ca. 2,5–3,3 Prozentpunkte.
 - Der KG-Kontext kostet je Anfrage das ca. 1,8-Fache des SQL-Kontexts (gemessen mit GPT-4, siehe Session 2).
+
+### Prüfung der eigenen Anpassungen (pruefe_eingriffe.py, nach Lauf 1)
+- Zusätzliche Tabellen (16 außerhalb des DDL): 2 SQL-Abfragen nutzen sie (Party, Party_Role), beide falsch → kein Einfluss auf SQL-Ergebnis.
+  Befund: GPT-4 errät Tabellen aus dem OMG-Modell, die nicht im Prompt stehen.
+- Strenger Vergleich (Spalten nur als Ganzes vertauschbar): <Ergebnis nach Neustart eintragen>
+- Codeblöcke: 44/44 (SQL) und 44/44 (SPARQL) → Original muss sie ebenfalls entfernt haben.
+- DATE_DIFF in Modellabfragen: 0.
+→ Der höhere SQL-Wert gegenüber dem Original ist nicht durch die eigenen Anpassungen erklärbar.
 
 ## Offene Punkte
 
