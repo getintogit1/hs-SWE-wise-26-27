@@ -4,6 +4,8 @@ Aufruf:
   python3 run_benchmark.py --model openai/gpt-4 --runs 1 --limit 3   # Test: 3 Fragen
   python3 run_benchmark.py --model openai/gpt-4 --runs 1             # 1 kompletter Durchlauf
   python3 run_benchmark.py --model openai/gpt-4 --runs 3             # ergänzt Lauf 2 und 3
+  python3 run_benchmark.py --model openai/gpt-6.1-sol --reasoning low --runs 3
+  python3 run_benchmark.py --model deepseek/deepseek-v4.1-flash --provider novita --quant fp8 --runs 3
 
 Bereits erledigte Läufe stehen im Log und werden übersprungen (Abbruch und Neustart jederzeit möglich).
 """
@@ -36,6 +38,12 @@ p.add_argument(
 p.add_argument(
     "--reasoning", default=None
 )  # z. B. minimal / low; leer = Modellstandard
+p.add_argument(
+    "--provider", default=None
+)  # fester Anbieter bei OpenRouter, z. B. novita; leer = OpenRouter wählt
+p.add_argument(
+    "--quant", default=None
+)  # gewünschte Quantisierung, z. B. fp8; nur zusammen mit --provider sinnvoll
 args = p.parse_args()
 
 MAX_TOKENS, TEMPERATURE, TIMEOUT_S = 2048, 0.3, 60  # wie im Original (Abschnitt 4.2)
@@ -65,6 +73,18 @@ kg = rdflib.Graph().parse("acme.nt", format="nt")
 # ------------------------------------------------------------------ 3. Bausteine (aus Schritt 6)
 
 
+def zusatz_parameter():
+    # OpenRouter-spezifische Angaben: Reasoning-Stufe und fester Anbieter (ohne Ausweichen)
+    zusatz = {}
+    if args.reasoning:
+        zusatz["reasoning"] = {"effort": args.reasoning}
+    if args.provider:
+        zusatz["provider"] = {"order": [args.provider], "allow_fallbacks": False}
+        if args.quant:
+            zusatz["provider"]["quantizations"] = [args.quant]
+    return zusatz
+
+
 def frage_modell(prompt):
     # Bei Rate Limit (429) oder Serverfehler (5xx) warten und erneut versuchen.
     # Das ist ein Problem der Verbindung, nicht des Modells -> darf nicht als "falsch" zählen.
@@ -76,11 +96,7 @@ def frage_modell(prompt):
                 max_tokens=MAX_TOKENS,
                 temperature=TEMPERATURE,
                 n=1,
-                **(
-                    {"extra_body": {"reasoning": {"effort": args.reasoning}}}
-                    if args.reasoning
-                    else {}
-                ),
+                extra_body=zusatz_parameter(),
             )
         except APIStatusError as e:
             if e.status_code == 429 or e.status_code >= 500:
@@ -161,6 +177,8 @@ for lauf in range(1, args.runs + 1):
                 "quadrant": f["quadrant"],
                 "frage": f["frage"],
                 "reasoning": args.reasoning,
+                "provider_gewaehlt": args.provider,
+                "quantisierung": args.quant,
                 "code_version": CODE_VERSION,
             }
             t0 = time.time()
