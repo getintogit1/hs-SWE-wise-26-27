@@ -1,0 +1,6 @@
+cwd-benchmark-data/
+*.db
+*.nt
+.venv/
+.env
+__pycache__/
